@@ -3,7 +3,7 @@ import hashlib
 import time
 
 
-MAX_AGE = 300
+MAX_AGE = 300  # 5 minutos
 
 
 def parse_signature(header: str) -> dict:
@@ -24,36 +24,38 @@ def validate_paddle_signature(secret: str, body: bytes, signature_header: str) -
         print("SIGNATURE HEADER:", signature_header)
 
         sig = parse_signature(signature_header)
+
         ts = sig.get("ts")
         received_hmac = sig.get("h1")
 
         if not ts or not received_hmac:
+            print("❌ Missing ts or h1")
             return False
 
-        # ⏱️ Anti replay
-        if abs(time.time() - int(ts)) > MAX_AGE:
+        # ⏱️ Anti-replay CORRECTO (sin abs)
+        current_time = int(time.time())
+        timestamp = int(ts)
+
+        if current_time - timestamp > MAX_AGE:
+            print("❌ Timestamp too old")
             return False
 
-        # 🔐 Variante correcta (SIN decode)
-        payload_v1 = ts.encode() + b":" + body
+        # 🔐 Payload EXACTO requerido por Paddle v2
+        signed_payload = ts.encode() + b":" + body
 
-        expected_v1 = hmac.new(
+        expected_hmac = hmac.new(
             key=secret.encode(),
-            msg=payload_v1,
+            msg=signed_payload,
             digestmod=hashlib.sha256
         ).hexdigest()
 
-        # 🔐 Variante fallback
-        expected_v2 = hmac.new(
-            key=secret.encode(),
-            msg=body,
-            digestmod=hashlib.sha256
-        ).hexdigest()
+        is_valid = hmac.compare_digest(expected_hmac, received_hmac)
 
-        return (
-            hmac.compare_digest(expected_v1, received_hmac)
-            or hmac.compare_digest(expected_v2, received_hmac)
-        )
+        print("EXPECTED HMAC:", expected_hmac)
+        print("RECEIVED HMAC:", received_hmac)
+        print("SIGNATURE VALID:", is_valid)
+
+        return is_valid
 
     except Exception as e:
         print("Signature validation error:", str(e))
